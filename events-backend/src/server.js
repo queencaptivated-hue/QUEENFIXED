@@ -12,6 +12,8 @@ import auth from "./routes/auth.js";
 import organiser from "./routes/organiser.js";
 import adminEvents from "./routes/adminEvents.js";
 import publicEvents from "./routes/publicEvents.js";
+import accounts from "./routes/accounts.js";
+import adminHosts from "./routes/adminHosts.js";
 import { expireHolds } from "./services/fulfil.js";
 
 for (const k of ["DATABASE_URL", "EVENTS_JWT_SECRET", "TICKET_QR_SECRET", "BANK_ENC_KEY", "API_PUBLIC_URL"]) {
@@ -29,6 +31,8 @@ app.use("/api/events/webhooks", express.raw({ type: "*/*", limit: "1mb" }), webh
 app.use(express.json({ limit: "100kb" }));
 app.use("/api/events", rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
 app.use("/api/events/auth/otp", rateLimit({ windowMs: 15 * 60_000, limit: Number(process.env.OTP_IP_LIMIT || 100), standardHeaders: true, legacyHeaders: false }));  // per IP; each email/number is also capped at 5 codes/hour
+app.use("/api/events/auth/login", rateLimit({ windowMs: 15 * 60_000, limit: Number(process.env.LOGIN_IP_LIMIT || 30), standardHeaders: true, legacyHeaders: false }));
+app.use("/api/events/me/credentials", rateLimit({ windowMs: 15 * 60_000, limit: 10 }));
 app.use("/api/events/bookings/:id/pay", rateLimit({ windowMs: 60_000, limit: 10 }));
 app.use("/api/events/bookings/:id/upi-claim", rateLimit({ windowMs: 60_000, limit: 5 }));
 
@@ -36,6 +40,8 @@ app.get("/api/health", async (_req, res) => {
   try { await q("SELECT 1"); await qRead("SELECT 1"); res.json({ ok: true, service: "events" }); } catch { res.status(503).json({ ok: false }); }
 });
 app.use("/api/events", auth);
+app.use("/api/events", accounts);
+app.use("/api/events", adminHosts);
 app.use("/api/events", publicEvents);
 app.use("/api/events", organiser);
 app.use("/api/events", adminEvents);

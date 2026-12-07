@@ -24,3 +24,13 @@ export async function deliver(target, code) {
   }
   throw Object.assign(new Error("Mobile OTP isn’t set up yet. Please use email."), { status: 503 });
 }
+
+// Checks (and uses up) the newest code for a target. Every attempt is counted, even wrong ones.
+export async function checkOtp(q, target, code) {
+  const { rows: [o] } = await q(
+    `UPDATE otp_codes SET attempts = attempts + 1
+      WHERE id = (SELECT id FROM otp_codes WHERE target=$1 AND consumed_at IS NULL AND expires_at > now() AND attempts < 5 ORDER BY created_at DESC LIMIT 1)
+      RETURNING id, code_hash`, [target]);
+  if (!o || !safeEq(o.code_hash, hashCode(target, code))) return false;
+  return (await q(`UPDATE otp_codes SET consumed_at=now() WHERE id=$1 AND consumed_at IS NULL`, [o.id])).rowCount === 1;
+}

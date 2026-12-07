@@ -7,6 +7,7 @@ import { availableMethods, gateways } from "../payments/index.js";
 import { refreshPayment } from "../services/fulfil.js";
 import { makeTicketQr, newReference } from "../lib/ticketqr.js";
 import { putImage } from "../storage.js";
+import { decryptJson } from "../lib/crypto.js";
 
 const r = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024, files: 1 } });
@@ -100,8 +101,13 @@ r.post("/bookings/:id/pay", requireAuth, async (req, res, next) => {
     if (provider === "upi_qr") {
       await q(`UPDATE bookings SET hold_expires_at = now() + ($2 || ' minutes')::interval WHERE id=$1 AND hold_expires_at < now() + ($2 || ' minutes')::interval`, [b.id, String(HOLD() * 2)]);
       const { rows: [qr] } = await q(`SELECT id, upi_id, payee_name FROM payment_qr_codes WHERE id=$1`, [method.qr_code_id]);
+      let bank = null;
+      if (method.collected_by === "platform") {
+        const { rows: [bk] } = await q(`SELECT account_holder, bank_name, account_enc, ifsc FROM platform_bank_details WHERE show_to_customers`);
+        if (bk) bank = { holder: bk.account_holder, bank_name: bk.bank_name, account_number: decryptJson(bk.account_enc).account, ifsc: bk.ifsc };
+      }
       const link = `upi://pay?pa=${encodeURIComponent(qr.upi_id)}&pn=${encodeURIComponent(qr.payee_name || "Queen Captivated")}&am=${(b.total_paise / 100).toFixed(2)}&cu=INR&tn=${b.reference}`;
-      return res.json({ payment_id: pay.id, provider, qr_image_url: `${process.env.API_PUBLIC_URL}/api/events/payment-qr/${qr.id}/image`, upi_id: qr.upi_id, amount_paise: b.total_paise, note: b.reference, upi_link: link,
+      return res.json({ payment_id: pay.id, provider, qr_image_url: `${process.env.API_PUBLIC_URL}/api/events/payment-qr/${qr.id}/image`, upi_id: qr.upi_id, amount_paise: b.total_paise, note: b.reference, upi_link: link, bank,
         next: "After paying, submit your UTR / transaction reference. Tickets are issued once the payment is verified." });
     }
     const gw = gateways[provider];

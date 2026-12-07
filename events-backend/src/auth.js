@@ -2,11 +2,16 @@ import jwt from "jsonwebtoken";
 import { q } from "./db.js";
 
 // Tokens are issued by the events login module (OTP/email). Payload: { sub: profileId }.
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const h = req.headers.authorization || "";
   if (!h.startsWith("Bearer ")) return res.status(401).json({ error: "Please log in." });
   try {
-    req.user = jwt.verify(h.slice(7), process.env.EVENTS_JWT_SECRET);
+    const t = jwt.verify(h.slice(7), process.env.EVENTS_JWT_SECRET);
+    const { rows: [p] } = await q(`SELECT is_active, password_changed_at FROM profiles WHERE id=$1`, [t.sub]);
+    // A paused account, or a session issued before the last password change, is no longer valid.
+    if (!p || !p.is_active || (p.password_changed_at && t.iat < Math.floor(p.password_changed_at.getTime() / 1000)))
+      return res.status(401).json({ error: "Session expired. Please log in again." });
+    req.user = t;
     next();
   } catch {
     res.status(401).json({ error: "Session expired. Please log in again." });

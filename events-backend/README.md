@@ -51,3 +51,10 @@ The events service runs on **any PostgreSQL 13+ database**: Render, Neon, Supaba
 - **Read replica:** set `DATABASE_READ_URL` and public browsing (search, categories, calendar) reads from it. Bookings, payments, stock and event details always use the main database.
 
 **Not supported:** MySQL, MongoDB, SQLite and other engines. Ticket stock and payments depend on PostgreSQL transactions and functions, so changing engine would mean rewriting the data layer.
+
+## Accounts, admin host editing, bank details (migration 004)
+- **Username + password login:** `POST /auth/login {username, password}`. Passwords are hashed (scrypt), 10+ characters; 5 wrong passwords lock that account for 15 minutes (email-code login still works). Changing a password signs out all older sessions.
+- **Own login settings (hosts, admins and customers alike):** `POST /me/credentials {username?, new_password?, current_password | code}`. The first time (no password yet) a 6-digit email code confirms it is you. Later you need your current password, or, if you forgot it, a fresh emailed code. `PATCH /me/profile {full_name}`.
+- **Admin edits hosts:** `GET /admin/hosts?q=`, `GET /admin/hosts/:id`, `PATCH /admin/hosts/:id` (details), `PATCH /admin/hosts/:id/bank` (payout bank details, encrypted), `POST /admin/hosts/:id/credentials` (set a host's username/password; administrator accounts cannot be changed this way), `POST /admin/hosts/:id/status` (pause/reactivate). Every change is written to the audit log (bank numbers never are).
+- **Our bank account for receiving payments:** `GET|PUT /admin/bank` (account number encrypted, shown masked), `GET /admin/bank/full` (super admin only, logged). If switched on, the details also appear on the UPI payment screen.
+- **Administrator logins:** `GET /admin/admins` and `POST /admin/admins/:id/credentials` (super admin only). A super admin can set the username/password of ordinary admins; a super admin's own login can only be changed by that person.
